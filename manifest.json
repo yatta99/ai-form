@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "AI Form Filler",
+  "version": "6.0",
+  "description": "Isi Google Form otomatis dengan AI Gemini. Minimalis, cepat, dan bisa dihentikan.",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": [
+    "https://docs.google.com/forms/*",
+    "https://generativelanguage.googleapis.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": "icon.png",
+    "default_title": "AI Form Filler"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://docs.google.com/forms/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
