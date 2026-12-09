@@ -5,6 +5,7 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   let isStopped = false;
 
+  // Ubah sendLog agar aman jika popup tertutup
   function sendLog(text) {
     chrome.runtime.sendMessage({ action: 'log', text }).catch(() => {});
   }
@@ -12,16 +13,16 @@
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action === 'startFilling') {
       isStopped = false;
-      startProcess(msg.apiKey);
+      startProcess(msg.apiKey, msg.useProMode);
     }
     if (msg.action === 'stopFilling') {
       isStopped = true;
       sendLog('Proses dihentikan oleh pengguna.');
-      chrome.runtime.sendMessage({ action: 'done' });
+      chrome.runtime.sendMessage({ action: 'done' }).catch(() => {});
     }
   });
 
-  async function startProcess(apiKey) {
+  async function startProcess(apiKey, useProMode) {
     try {
       sendLog('Mencari pertanyaan & gambar...');
       const questions = await waitForQuestions();
@@ -30,17 +31,15 @@
       if (questions.length === 0) throw new Error('Tidak ada pertanyaan ditemukan.');
 
       sendLog(`Ditemukan ${questions.length} pertanyaan. Menghubungi AI...`);
+sendLog(`Mohon tunggu, AI sedang menganalisis soal & gambar (bisa memakan waktu 10-30 detik)...`);
       
       const response = await new Promise((resolve) => {
         chrome.runtime.sendMessage({
           action: 'askGemini',
           apiKey: apiKey,
+          useProMode: useProMode,
           questions: questions.map(q => ({ 
-            index: q.index, 
-            title: q.title, 
-            type: q.type, 
-            options: q.options,
-            imageUrl: q.imageUrl // Kirim URL gambar ke background
+            index: q.index, title: q.title, type: q.type, options: q.options, imageUrl: q.imageUrl
           }))
         }, resolve);
       });
@@ -62,12 +61,12 @@
         nextBtn.click();
       } else {
         sendLog('Selesai! Silakan cek form.');
-        chrome.runtime.sendMessage({ action: 'done' });
+        chrome.runtime.sendMessage({ action: 'done' }).catch(() => {});
         sessionStorage.removeItem('__ai_form_active');
       }
     } catch (err) {
       if (!isStopped) sendLog('ERROR: ' + err.message);
-      chrome.runtime.sendMessage({ action: 'done' });
+      chrome.runtime.sendMessage({ action: 'done' }).catch(() => {});
     }
   }
 
@@ -90,12 +89,8 @@
       if (!title) return;
 
       const q = { index: out.length, title, type: null, options: [], element: item, imageUrl: null };
-
-      // DETEKSI GAMBAR (Mencari tag <img> di dalam pertanyaan)
       const imgEl = item.querySelector('img');
-      if (imgEl && imgEl.src) {
-        q.imageUrl = imgEl.src;
-      }
+      if (imgEl && imgEl.src) q.imageUrl = imgEl.src;
 
       if (item.querySelector('textarea')) q.type = 'paragraph';
       else if (item.querySelector('input[type="date"]')) q.type = 'date';
@@ -171,9 +166,7 @@
             }
           }
         }
-      } catch (e) {
-        sendLog(`Gagal isi Q${q.index}`);
-      }
+      } catch (e) { sendLog(`Gagal isi Q${q.index}`); }
     }
   }
 
@@ -191,8 +184,8 @@
     setTimeout(() => {
       if (sessionStorage.getItem('__ai_form_active') === 'true') {
         sessionStorage.removeItem('__ai_form_active');
-        chrome.storage.local.get(['geminiKey']).then(res => {
-          if (res.geminiKey) startProcess(res.geminiKey);
+        chrome.storage.local.get(['geminiKey', 'useProMode']).then(res => {
+          if (res.geminiKey) startProcess(res.geminiKey, res.useProMode || false);
         });
       }
     }, 1000);

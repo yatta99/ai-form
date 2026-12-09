@@ -1,6 +1,6 @@
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.action === "askGemini") {
-    askGemini(request.apiKey, request.questions)
+    askGemini(request.apiKey, request.questions, request.useProMode)
       .then(answers => sendResponse({ success: true, data: answers }))
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true; 
@@ -9,26 +9,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Fungsi untuk mengunduh gambar dan mengubahnya jadi Base64
 async function fetchImageAsBase64(url) {
   try {
     const res = await fetch(url);
     const blob = await res.blob();
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
-      reader.onloadend = () => resolve(reader.result.split(',')[1]); // Ambil data base64 saja
+      reader.onloadend = () => resolve(reader.result.split(',')[1]);
       reader.onerror = reject;
       reader.readAsDataURL(blob);
     });
-  } catch (e) {
-    console.error("Gagal unduh gambar:", e);
-    return null;
-  }
+  } catch (e) { return null; }
 }
 
-async function askGemini(apiKey, questions) {
-  // UPGRADE: Gunakan model Pro atau Flash standar yang punya fitur Vision & Penalaran
-  const modelId = "gemini-1.5-flash"; 
+async function askGemini(apiKey, questions, useProMode) {
+  // UPGRADE: Pilih model berdasarkan checkbox
+  // PERBAIKAN: Menggunakan model yang tersedia (per 2026)
+// PERBAIKAN: Menggunakan model Gemini 3 terbaru yang mendukung vision
+// Mode Flash menggunakan gemini-3.5-flash (cepat & bisa analisis gambar)
+// Mode Pro menggunakan gemini-3.1-pro-preview (lebih pintar untuk teks rumit)
+const modelId = useProMode ? "gemini-3.1-pro-preview" : "gemini-3.5-flash";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`;
 
   const prompt = `Kamu adalah asisten pengisi form otomatis yang sangat patuh, teliti, dan jenius.
@@ -47,20 +47,13 @@ Daftar pertanyaan (JSON): ${JSON.stringify(questions.map(q => ({ i: q.index, t: 
 
 Balas hanya dengan JSON murni sesuai schema.`;
 
-  // Siapkan part untuk teks dan gambar
   const parts = [{ text: prompt }];
 
-  // Unduh semua gambar dan masukkan ke dalam request
   for (const q of questions) {
     if (q.imageUrl) {
       const base64Data = await fetchImageAsBase64(q.imageUrl);
       if (base64Data) {
-        parts.push({
-          inlineData: {
-            mimeType: "image/jpeg", // Asumsi default
-            data: base64Data
-          }
-        });
+        parts.push({ inlineData: { mimeType: "image/jpeg", data: base64Data } });
       }
     }
   }
@@ -112,7 +105,7 @@ Balas hanya dengan JSON murni sesuai schema.`;
         
         if (response.status === 503 || response.status === 429) {
           lastError = `Server sibuk (${response.status}). Mencoba ulang (${attempt}/${maxRetries})...`;
-          chrome.runtime.sendMessage({ action: 'log', text: lastError });
+          chrome.runtime.sendMessage({ action: 'log', text: lastError }).catch(()=>{});
           await sleep(3000 * attempt); 
           continue; 
         }
@@ -126,7 +119,7 @@ Balas hanya dengan JSON murni sesuai schema.`;
     } catch (error) {
       lastError = error.message;
       if (attempt < maxRetries) {
-        chrome.runtime.sendMessage({ action: 'log', text: `Gagal koneksi. Mencoba ulang (${attempt}/${maxRetries})...` });
+        chrome.runtime.sendMessage({ action: 'log', text: `Gagal koneksi. Mencoba ulang (${attempt}/${maxRetries})...` }).catch(()=>{});
       }
       await sleep(3000);
     }
