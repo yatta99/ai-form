@@ -5,9 +5,10 @@
   "description": "Isi Google Form otomatis dengan AI Gemini. Minimalis, cepat, dan bisa dihentikan.",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [
-    "https://docs.google.com/forms/*",
-    "https://generativelanguage.googleapis.com/*"
-  ],
+  "https://docs.google.com/forms/*",
+  "https://generativelanguage.googleapis.com/*",
+  "https://*.googleusercontent.com/*"
+],
   "action": {
     "default_popup": "popup.html",
     "default_icon": "icon.png",

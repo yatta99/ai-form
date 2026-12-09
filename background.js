@@ -9,23 +9,64 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Fungsi untuk mengunduh gambar dan mengubahnya jadi Base64
+async function fetchImageAsBase64(url) {
+  try {
+    const res = await fetch(url);
+    const blob = await res.blob();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(reader.result.split(',')[1]); // Ambil data base64 saja
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch (e) {
+    console.error("Gagal unduh gambar:", e);
+    return null;
+  }
+}
+
 async function askGemini(apiKey, questions) {
-  const modelId = "gemini-3.5-flash-lite"; 
+  // UPGRADE: Gunakan model Pro atau Flash standar yang punya fitur Vision & Penalaran
+  const modelId = "gemini-1.5-flash"; 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${apiKey}`;
 
-  const prompt = `Kamu adalah asisten pengisi form otomatis yang sangat patuh.
-Tugasmu: Isi SEMUA pertanyaan di bawah ini tanpa terkecuali. Jangan pernah mengosongkan jawaban.
-Daftar pertanyaan (JSON): ${JSON.stringify(questions.map(q => ({ i: q.index, t: q.title, type: q.type, opt: q.options })))}
+  const prompt = `Kamu adalah asisten pengisi form otomatis yang sangat patuh, teliti, dan jenius.
+Tugasmu: Isi SEMUA pertanyaan di bawah ini tanpa terkecuali.
+
 ATURAN MUTLAK:
-1. KAMU WAJIB MENJAWAB SEMUA PERTANYAAN SESUAI INDEXNYA.
-2. text: isi "text". paragraph: isi "text" 1-2 kalimat.
-3. radio/dropdown/scale: isi "choices" (array) dengan TEPAT SATU opsi.
-4. checkbox: isi "choices" (array) dengan satu/lebih opsi.
-5. Jika tidak tahu, KARANG jawaban wajar. Jangan kosong!
-Balas hanya dengan JSON murni.`;
+1. JIKA ADA GAMBAR: Kamu WAJIB menganalisis gambar tersebut untuk menemukan jawaban yang benar. Jangan menebak asal!
+2. PERHATIKAN TEKS: Jika pertanyaan atau pilihan ganda menggunakan bahasa Arab/non-Latin, baca dengan teliti dan salin ejaannya dengan benar.
+3. KAMU WAJIB MENJAWAB SEMUA PERTANYAAN SESUAI INDEXNYA. Jangan ada index yang terlewat!
+4. text: isi "text". paragraph: isi "text" 1-2 kalimat.
+5. radio/dropdown/scale: isi "choices" (array) dengan TEPAT SATU opsi.
+6. checkbox: isi "choices" (array) dengan satu/lebih opsi.
+7. Jika tidak tahu, KARANG jawaban wajar. Jangan kosong!
+
+Daftar pertanyaan (JSON): ${JSON.stringify(questions.map(q => ({ i: q.index, t: q.title, type: q.type, opt: q.options, hasImage: !!q.imageUrl })))}
+
+Balas hanya dengan JSON murni sesuai schema.`;
+
+  // Siapkan part untuk teks dan gambar
+  const parts = [{ text: prompt }];
+
+  // Unduh semua gambar dan masukkan ke dalam request
+  for (const q of questions) {
+    if (q.imageUrl) {
+      const base64Data = await fetchImageAsBase64(q.imageUrl);
+      if (base64Data) {
+        parts.push({
+          inlineData: {
+            mimeType: "image/jpeg", // Asumsi default
+            data: base64Data
+          }
+        });
+      }
+    }
+  }
 
   const bodyPayload = {
-    contents: [{ parts: [{ text: prompt }] }],
+    contents: [{ parts: parts }],
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: {
@@ -71,7 +112,6 @@ Balas hanya dengan JSON murni.`;
         
         if (response.status === 503 || response.status === 429) {
           lastError = `Server sibuk (${response.status}). Mencoba ulang (${attempt}/${maxRetries})...`;
-          // Kirim log ke popup jika sedang retry
           chrome.runtime.sendMessage({ action: 'log', text: lastError });
           await sleep(3000 * attempt); 
           continue; 

@@ -23,19 +23,25 @@
 
   async function startProcess(apiKey) {
     try {
-      sendLog('Mencari pertanyaan...');
+      sendLog('Mencari pertanyaan & gambar...');
       const questions = await waitForQuestions();
-
+      
       if (isStopped) return;
       if (questions.length === 0) throw new Error('Tidak ada pertanyaan ditemukan.');
 
-      sendLog(`Ditemukan ${questions.length} pertanyaan. Menghubungi Gemini...`);
+      sendLog(`Ditemukan ${questions.length} pertanyaan. Menghubungi AI...`);
       
       const response = await new Promise((resolve) => {
         chrome.runtime.sendMessage({
           action: 'askGemini',
           apiKey: apiKey,
-          questions: questions.map(q => ({ index: q.index, title: q.title, type: q.type, options: q.options }))
+          questions: questions.map(q => ({ 
+            index: q.index, 
+            title: q.title, 
+            type: q.type, 
+            options: q.options,
+            imageUrl: q.imageUrl // Kirim URL gambar ke background
+          }))
         }, resolve);
       });
 
@@ -83,7 +89,14 @@
       const title = heading ? heading.textContent.trim() : '';
       if (!title) return;
 
-      const q = { index: out.length, title, type: null, options: [], element: item };
+      const q = { index: out.length, title, type: null, options: [], element: item, imageUrl: null };
+
+      // DETEKSI GAMBAR (Mencari tag <img> di dalam pertanyaan)
+      const imgEl = item.querySelector('img');
+      if (imgEl && imgEl.src) {
+        q.imageUrl = imgEl.src;
+      }
+
       if (item.querySelector('textarea')) q.type = 'paragraph';
       else if (item.querySelector('input[type="date"]')) q.type = 'date';
       else if (item.querySelector('input[type="time"]')) q.type = 'time';
@@ -112,7 +125,7 @@
   async function fillAnswers(questions, answers) {
     const answerMap = new Map((answers || []).map(a => [a.index, a]));
     for (const q of questions) {
-      if (isStopped) return; // Cek stop di setiap putaran
+      if (isStopped) return;
       const ans = answerMap.get(q.index);
       if (!ans) continue;
 
